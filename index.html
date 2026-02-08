@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WORLD MARKET NEXUS | PRO TERMINAL</title>
+    
+    <!-- Libraries -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- TradingView Widget Script -->
+    <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;700&display=swap');
+
+        :root {
+            --neon-cyan: #00f3ff;
+            --neon-pink: #ff0055;
+            --glass-bg: rgba(5, 10, 20, 0.85); /* TVウィジェットが見やすいよう少し濃く */
+            --glass-border: rgba(0, 243, 255, 0.3);
+        }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            color: #fff;
+            font-family: 'Rajdhani', 'Zen Kaku Gothic New', sans-serif;
+        }
+
+        /* 3D Canvas */
+        #canvas-world {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1;
+        }
+
+        /* UI Structure */
+        .hud-container {
+            display: grid;
+            grid-template-columns: 320px 1fr 340px;
+            grid-template-rows: 50px 1fr;
+            gap: 16px;
+            height: 100vh;
+            padding: 16px;
+            box-sizing: border-box;
+        }
+
+        /* Panels */
+        .panel {
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            backdrop-filter: blur(10px);
+            border-radius: 4px;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .panel-header {
+            padding: 10px 15px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+            font-size: 0.8rem;
+            color: var(--neon-cyan);
+            letter-spacing: 0.1em;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+
+        /* TradingView Container Overrides */
+        .tradingview-widget-container {
+            width: 100%;
+            height: 100%;
+        }
+        
+        /* Ticker Area */
+        .ticker-area {
+            grid-column: 1 / -1;
+            border: 1px solid var(--glass-border);
+            background: rgba(0,0,0,0.8);
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        /* Crypto List Styles */
+        .crypto-row {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 12px 15px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            transition: background 0.3s;
+        }
+        .crypto-row:hover { background: rgba(0, 243, 255, 0.1); }
+        
+        .bg-flash-up { animation: flashGreen 0.5s ease-out; }
+        .bg-flash-down { animation: flashRed 0.5s ease-out; }
+        @keyframes flashGreen { 0% { background-color: rgba(0,255,157,0.3); } 100% { background-color: transparent; } }
+        @keyframes flashRed { 0% { background-color: rgba(255,0,85,0.3); } 100% { background-color: transparent; } }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--neon-cyan); }
+    </style>
+</head>
+<body>
+
+    <canvas id="canvas-world"></canvas>
+
+    <div class="hud-container">
+        
+        <!-- Top: TradingView Ticker Tape -->
+        <div class="ticker-area">
+            <div class="tradingview-widget-container">
+                <div class="tradingview-widget-container__widget"></div>
+                <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js" async>
+                {
+                "symbols": [
+                    { "proName": "FOREXCOM:SPXUSD", "title": "S&P 500" },
+                    { "proName": "FOREXCOM:NSXUSD", "title": "US 100" },
+                    { "proName": "FX_IDC:EURUSD", "title": "EUR/USD" },
+                    { "proName": "BITSTAMP:BTCUSD", "title": "Bitcoin" },
+                    { "proName": "BITSTAMP:ETHUSD", "title": "Ethereum" },
+                    { "description": "USD/JPY", "proName": "FX_IDC:USDJPY" },
+                    { "description": "Nikkei 225", "proName": "TVC:NI225" },
+                    { "description": "Gold", "proName": "TVC:GOLD" }
+                ],
+                "showSymbolLogo": true,
+                "colorTheme": "dark",
+                "isTransparent": true,
+                "displayMode": "adaptive",
+                "locale": "en"
+                }
+                </script>
+            </div>
+        </div>
+
+        <!-- Left: Real-time Crypto (Binance WS) -->
+        <div class="flex flex-col gap-4">
+            <div class="panel h-full">
+                <div class="panel-header">
+                    <i data-lucide="zap" class="w-4 h-4"></i> LIVE CRYPTO FEED (24/7)
+                </div>
+                <div class="flex-grow overflow-y-auto" id="crypto-list">
+                    <!-- JS populated -->
+                </div>
+                <div class="p-2 text-[10px] text-gray-500 text-center border-t border-gray-800">
+                    Connected to Binance WebSocket
+                </div>
+            </div>
+        </div>
+
+        <!-- Center: TradingView Charts & Overview -->
+        <div class="flex flex-col gap-4">
+            <!-- Main Chart -->
+            <div class="panel flex-grow">
+                <div class="tradingview-widget-container">
+                    <div id="tradingview_chart"></div>
+                    <script type="text/javascript">
+                    new TradingView.widget({
+                        "autosize": true,
+                        "symbol": "TVC:NI225",
+                        "interval": "D",
+                        "timezone": "Asia/Tokyo",
+                        "theme": "dark",
+                        "style": "1",
+                        "locale": "en",
+                        "toolbar_bg": "#f1f3f6",
+                        "enable_publishing": false,
+                        "hide_top_toolbar": false,
+                        "hide_legend": false,
+                        "save_image": false,
+                        "container_id": "tradingview_chart",
+                        "backgroundColor": "rgba(0, 0, 0, 1)" 
+                    });
+                    </script>
+                </div>
+            </div>
+            
+            <!-- Market Overview -->
+            <div class="panel h-1/3">
+                <div class="tradingview-widget-container">
+                    <div class="tradingview-widget-container__widget"></div>
+                    <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-market-overview.js" async>
+                    {
+                    "colorTheme": "dark",
+                    "dateRange": "12M",
+                    "showChart": false,
+                    "locale": "en",
+                    "largeChartUrl": "",
+                    "isTransparent": true,
+                    "showSymbolLogo": true,
+                    "showFloatingTooltip": false,
+                    "width": "100%",
+                    "height": "100%",
+                    "tabs": [
+                        {
+                        "title": "Indices",
+                        "symbols": [
+                            { "s": "FOREXCOM:SPXUSD", "d": "S&P 500" },
+                            { "s": "FOREXCOM:NSXUSD", "d": "US 100" },
+                            { "s": "FOREXCOM:DJI", "d": "Dow 30" },
+                            { "s": "INDEX:NKY", "d": "Nikkei 225" }
+                        ]
+                        },
+                        {
+                        "title": "Commodities",
+                        "symbols": [
+                            { "s": "TVC:GOLD", "d": "Gold" },
+                            { "s": "TVC:USOIL", "d": "Crude Oil" }
+                        ]
+                        }
+                    ]
+                    }
+                    </script>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Technical Analysis & News -->
+        <div class="flex flex-col gap-4">
+            <div class="panel h-1/2">
+                <div class="panel-header">
+                    <i data-lucide="activity" class="w-4 h-4"></i> TECH ANALYSIS
+                </div>
+                <div class="flex-grow p-2">
+                    <div class="tradingview-widget-container">
+                        <div class="tradingview-widget-container__widget"></div>
+                        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js" async>
+                        {
+                        "interval": "1m",
+                        "width": "100%",
+                        "isTransparent": true,
+                        "height": "100%",
+                        "symbol": "TVC:NI225",
+                        "showIntervalTabs": true,
+                        "displayMode": "single",
+                        "locale": "en",
+                        "colorTheme": "dark"
+                        }
+                        </script>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel h-1/2">
+                <div class="panel-header">
+                    <i data-lucide="globe" class="w-4 h-4"></i> GLOBAL NEWS
+                </div>
+                <div class="flex-grow">
+                    <div class="tradingview-widget-container">
+                        <div class="tradingview-widget-container__widget"></div>
+                        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-timeline.js" async>
+                        {
+                        "feedMode": "all_symbols",
+                        "colorTheme": "dark",
+                        "isTransparent": true,
+                        "displayMode": "regular",
+                        "width": "100%",
+                        "height": "100%",
+                        "locale": "en"
+                        }
+                        </script>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        // -----------------------------------------------------
+        // 1. WEBSOCKET REAL-TIME DATA (Binance API)
+        // -----------------------------------------------------
+        const cryptoPairs = ['btcusdt', 'ethusdt', 'solusdt', 'xrpusdt', 'dogeusdt', 'bnbusdt', 'adausdt'];
+        const listEl = document.getElementById('crypto-list');
+        
+        // Initial Render
+        cryptoPairs.forEach(pair => {
+            const symbol = pair.replace('usdt', '').toUpperCase();
+            listEl.innerHTML += `
+                <div class="crypto-row" id="row-${pair}">
+                    <div>
+                        <div class="text-sm font-bold text-white">${symbol}/USDT</div>
+                    </div>
+                    <div class="text-right">
+                        <div class="font-mono text-lg font-bold text-white" id="price-${pair}">---</div>
+                    </div>
+                </div>
+            `;
+        });
+
+        const ws = new WebSocket(`wss://stream.binance.com:9443/ws/${cryptoPairs.map(p => p+'@trade').join('/')}`);
+        const prevPrices = {};
+
+        ws.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            const pair = data.s.toLowerCase();
+            const price = parseFloat(data.p);
+            const priceStr = price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+            
+            const row = document.getElementById(`row-${pair}`);
+            const priceEl = document.getElementById(`price-${pair}`);
+
+            if(priceEl && row) {
+                priceEl.innerText = priceStr;
+                
+                // Flash Effect
+                if (prevPrices[pair]) {
+                    row.classList.remove('bg-flash-up', 'bg-flash-down');
+                    void row.offsetWidth; // Trigger reflow
+                    
+                    if (price > prevPrices[pair]) {
+                        row.classList.add('bg-flash-up');
+                        priceEl.style.color = '#00ff9d';
+                    } else if (price < prevPrices[pair]) {
+                        row.classList.add('bg-flash-down');
+                        priceEl.style.color = '#ff0055';
+                    }
+                }
+                prevPrices[pair] = price;
+            }
+        };
+
+        // -----------------------------------------------------
+        // 2. 3D BACKGROUND (Three.js)
+        // -----------------------------------------------------
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('canvas-world'), alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+
+        const pGeo = new THREE.BufferGeometry();
+        const pCount = 2000;
+        const pPos = new Float32Array(pCount * 3);
+        for(let i=0; i<pCount*3; i++) pPos[i] = (Math.random() - 0.5) * 20;
+        pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+        const pMat = new THREE.PointsMaterial({ size: 0.02, color: 0x00f3ff, transparent: true, opacity: 0.4 });
+        const particles = new THREE.Points(pGeo, pMat);
+        scene.add(particles);
+
+        camera.position.z = 5;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            particles.rotation.y -= 0.0005;
+            particles.rotation.x += 0.0002;
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
